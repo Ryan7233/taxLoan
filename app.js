@@ -14,47 +14,121 @@ const paths = {
 };
 const icons=['industry','people','boxes','chart','bank','growth'];
 const svg = name => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
-const answers = new Map();
-const count = sections.reduce((n,s)=>n+s.items.length,0);
-const score = s=>s.items.reduce((n,q)=>n+(q.options[answers.get(q.id)]?.[1]??0),0);
-const sum = ()=>sections.reduce((n,s)=>n+score(s),0);
-const filled = s=>s.items.filter(q=>answers.has(q.id)).length;
-let current=0;
+paths.adjust='M4 7h8m4 0h4M4 17h4m4 0h8M12 4h4v6h-4zM8 14h4v6H8z';
+paths.warning='M12 3 2 21h20L12 3Zm0 6v5m0 3v.2';
 const dialog=$('dialog');
-
+const GATE=-1, ADJUST=sections.length;
+const answers=new Map(), hits=new Set(), bonuses=new Set(), deductions=new Set();
+let confirmed=false, current=GATE, collateral=null;
+const admitted=()=>confirmed && hits.size===0;
+const count=sections.reduce((n,s)=>n+s.items.length,0);
+// 附表 2 中没有基础分档位的情形，保留原选择以便撤销，计分时覆盖为零。
+const excludes={'1.2':0,'5.1':1,'3.3':3,'2.3':5};
+const excluded=id=>deductions.has(excludes[id]);
+const score=s=>s.items.reduce((n,q)=>n+(excluded(q.id)?0:(q.options[answers.get(q.id)]?.[1]??0)),0);
+const filled=s=>s.items.filter(q=>excluded(q.id)||answers.has(q.id)).length;
+const signed=n=>n>0?'+'+n:String(n);
+function totals(){
+  const base=sections.reduce((n,s)=>n+score(s),0);
+  const done=sections.reduce((n,s)=>n+filled(s),0);
+  const security=pledges[collateral]?.[1]??0;
+  const extra=Math.min(2,[...bonuses].reduce((n,i)=>n+business[i][1],0));
+  const plus=Math.min(10,Math.max(0,security)+extra);
+  const raw=[...deductions].reduce((n,i)=>n-penalties[i][1],Math.max(0,-security));
+  const minus=Math.min(20,raw);
+  const final=Math.max(0,Math.min(100,base+plus-minus));
+  return {base,done,plus,minus,raw,final};
+}
+function gateText(){
+  return hits.size?'不准入':admitted()?'未命中':'待核对';
+}
 function nav(){
-  return `<div class="progress">填写进度 <span><b>${answers.size}</b> / ${count}</span></div>
-  <progress max="${count}" value="${answers.size}" aria-label="已填写指标"></progress>
-  <nav>${sections.map((s,i)=>`<button data-go="${i}" ${i===current?'aria-current="step"':''}>
-  ${svg(icons[i])}${s.name}<small>${filled(s)===s.items.length?svg('check'):filled(s)+'/'+s.items.length}</small></button>`).join('')}</nav>`;
+  const t=totals();
+  const row=(i,icon,name,info)=>`<button data-go="${i}" ${i===current?'aria-current="step"':''} ${i!==GATE&&!admitted()?'disabled':''}>
+  ${svg(icon)}${name}<small>${info}</small></button>`;
+  return `<nav>${row(GATE,'shield','一、基本准入',gateText())}
+    <div class="progress">二、基础评分<span>${admitted()?t.done:0} / ${count}</span></div>
+    <progress max="${count}" value="${admitted()?t.done:0}" aria-label="已填基础指标"></progress>
+    ${sections.map((s,i)=>row(i,icons[i],s.name,!admitted()?'':filled(s)===s.items.length?svg('check'):filled(s)+'/'+s.items.length)).join('')}
+    ${row(ADJUST,'adjust','三、加减分项',admitted()?signed(t.plus-t.minus):'')}</nav>`;
 }
 function update(){
-  const s=sections[current];
+  const t=totals(), gate=current===GATE;
   $('#side').innerHTML=nav()+'<button class="reset" data-reset>'+svg('reset')+'清空重填</button>';
-  $('#menu').innerHTML=svg('list')+'评分目录 '+answers.size+' / '+count+svg('down');
-  $('#subtotal').textContent=score(s);
-  $('#points').textContent=sum();
+  $('#menu').innerHTML=svg('list')+'评分目录 '+(gate?gateText():t.done+' / '+count)+svg('down');
+  $('#gateStatus').hidden=!gate;
+  $('#total').hidden=gate;
+  $('#points').textContent=admitted()?t.final:'—';
+  $('#prev').hidden=gate;
+  $('#next').disabled=gate&&!confirmed&&!hits.size;
+  if(gate){
+    $('#none').checked=confirmed;
+    $('#none').disabled=!!hits.size;
+    $('#status').textContent=gateText();
+    $('#gateStatus').innerHTML=hits.size?`<b>${svg('warning')} 不准入</b>命中 ${hits.size} 项负面情形`:
+      confirmed?'<b>未命中负面清单</b>可进入基础评分':'<b>待核对</b>请逐项核对下方清单';
+    $('#next').innerHTML=hits.size?'查看原因':'进入评分'+svg('arrow');
+    $('#next').classList.toggle('blocked',!!hits.size);
+  }else{
+    $('#next').classList.remove('blocked');
+    $('#next').innerHTML=current===ADJUST?'查看总分'+svg('chart'):'下一组'+svg('arrow');
+    $('#subtotal').textContent=current===ADJUST?signed(t.plus-t.minus):score(sections[current]);
+    if(current===ADJUST){
+      $('#cap').textContent=adjustText(t);
+      $('#clearPledge').hidden=collateral===null;
+    }
+  }
+}
+function gatePage(){
+  return `<div class="group"><h2 tabindex="-1">一、基本准入</h2><div id="status"></div></div>
+    <section class="question"><h3>准入负面清单</h3>
+    <p>勾选企业符合的情形，可多选。命中任意一项即不准入，停止评分。</p>
+    <div class="choices negative">${negative.map((text,i)=>`<label><input type="checkbox" name="hit" value="${i}" ${hits.has(i)?'checked':''}><span>${text}</span></label>`).join('')}</div>
+    <label class="none"><input type="checkbox" id="none" name="none"><span>已逐项核对，以上情形均不涉及</span></label></section>`;
+}
+function basePage(s){
+  return `<div class="group"><h2 tabindex="-1"><span>0${current+1}</span>${s.name}</h2>
+    <div>小计 <b id="subtotal"></b> / ${s.max} 分</div></div>
+    ${s.items.map(q=>{
+      const zero=excluded(q.id);
+      const stop=q.id==='4.3'?'超过 90%':q.id==='2.5'?'关联企业涉及房地产、小额贷款、典当或融资担保':'';
+      return `<section class="question" role="group" aria-labelledby="q${q.id}">
+      <div class="label"><h3 id="q${q.id}"><em>${q.id}</em>${q.name}</h3>
+      <button class="clear" data-clear="${q.id}" ${!zero&&answers.has(q.id)?'':'hidden'}>取消选择</button></div>
+      <p>${q.title}${q.hint?'<br>'+q.hint:''}</p>
+      ${zero?`<p class="notice">已选“${penalties[excludes[q.id]][0]}”，本项按 0 分计。<button data-go="${ADJUST}">修改扣分项</button></p>`:
+        `<div class="choices">${q.options.map(([text,points],i)=>`
+        <label><input type="radio" name="${q.id}" value="${i}" ${answers.get(q.id)===i?'checked':''}>
+        <span>${text}</span><strong>${points} 分</strong></label>`).join('')}
+        ${stop?`<label><input type="radio" name="${q.id}" data-hit="${q.id==='4.3'?6:2}"><span>${stop}</span><strong>不准入</strong></label>`:''}</div>`}
+    </section>`}).join('')}`;
+}
+function adjustText(t){
+  const zeros=Object.keys(excludes).filter(excluded);
+  return `基础 ${t.base} 分，加 ${t.plus} 分，扣 ${t.minus} 分。${t.raw>20?'原扣分 '+t.raw+' 分，按 20 分封顶。':''}${zeros.length?'指标 '+zeros.join('、')+' 按 0 分计。':''}`;
+}
+function adjustmentPage(){
+  const choices=(name,list,set)=>`<div class="choices">${list.map(([text,points],i)=>`
+    <label><input name="${name}" type="${set?'checkbox':'radio'}" value="${i}" ${(set?set.has(i):collateral===i)?'checked':''}>
+    <span>${text}</span><strong>${signed(points)} 分</strong></label>`).join('')}</div>`;
+  return `<div class="group"><h2 tabindex="-1">三、加减分项</h2><div>调整 <b id="subtotal"></b> 分</div></div>
+    <div id="cap" class="notice" aria-live="polite"></div>
+    <section class="question"><div class="label"><h3>担保方式</h3><button id="clearPledge" class="clear">取消选择</button></div>
+    <p>单选，最高加 8 分。按抵押率折算后能覆盖本次授信额度即为足值。无担保请选择纯信用，扣 3 分。</p>
+    ${choices('pledge',pledges)}</section>
+    <section class="question"><h3>业务加分</h3><p>可多选，合计最多加 2 分。同一事实涉及多个指标时，只取最高一项计分。</p>
+    ${choices('business',business,bonuses)}</section>
+    <section class="question"><h3>扣分项</h3><p>可多选，含纯信用合计最多扣 20 分。移出名录与降级只取一项，纯信用在担保方式中选择。</p>
+    ${choices('penalty',penalties,deductions)}</section>`;
 }
 function render(){
-  const s=sections[current];
-  $('#sheet').innerHTML=`<div class="group"><h2 tabindex="-1"><span>0${current+1}</span>${s.name}</h2>
-    <div>小计 <b id="subtotal"></b> / ${s.max} 分</div></div>
-    ${s.items.map(q=>`<section class="question" role="group" aria-labelledby="q${q.id}">
-      <div class="label"><h3 id="q${q.id}"><em>${q.id}</em>${q.name}</h3>
-      <button class="clear" data-clear="${q.id}" ${answers.has(q.id)?'':'hidden'}>取消选择</button></div>
-      <p>${q.title}${q.hint?'<br>'+q.hint:''}</p>
-      <div class="choices">${q.options.map(([text,points],i)=>`
-      <label><input type="radio" name="${q.id}" value="${i}" ${answers.get(q.id)===i?'checked':''}>
-      <span>${text}</span><strong>${points} 分</strong></label>`).join('')}</div>
-    </section>`).join('')}
-    <div class="footnote">${svg('shield')}<span>每项单选，未选项计 0 分。答案仅在本页计算，刷新或关闭页面后清空。评分仅供贷前参考。</span></div>`;
-  $('#prev').hidden=!current;
-  $('#next').innerHTML=current===sections.length-1?'查看总分'+svg('chart'):'下一组'+svg('arrow');
+  const body=current===GATE?gatePage():current===ADJUST?adjustmentPage():basePage(sections[current]);
+  $('#sheet').innerHTML=body+`<div class="footnote">${svg('shield')}<span>仅在本页计算，刷新或关闭页面后清空。基础指标单选，未选计 0 分。结果仅供贷前参考。</span></div>`;
   update();
 }
 function go(i){
   if(dialog.open)dialog.close();
-  current=i;
+  current=admitted()?i:GATE;
   render();
   $('#sheet h2').focus({preventScroll:true});
   window.scrollTo(0,Math.max(0,$('#sheet').getBoundingClientRect().top+window.scrollY-($('#menu').offsetWidth?60:20)));
@@ -64,22 +138,61 @@ function popup(title,content){
   if(!dialog.open)dialog.showModal();
   dialog.scrollTop=0;
 }
+function blocked(){
+  popup('不准入',`<p>命中以下负面情形，已停止评分。</p><ul>${[...hits].map(i=>'<li>'+negative[i]+'</li>').join('')}</ul>
+  <div class="actions"><button class="secondary" data-reset>清空重填</button><button class="primary" data-close>返回核对</button></div>`);
+}
 function result(){
-  popup('评分汇总',`<div class="result">基础分合计<div><b>${sum()}</b> / 90 分</div>
-  已填 ${answers.size} / 28 项${answers.size<count?'，未填 '+(count-answers.size)+' 项按 0 分计':''}</div>
+  if(!admitted())return hits.size?blocked():go(GATE);
+  const t=totals();
+  popup('评分汇总',`<div class="result">综合得分<div><b>${t.final}</b> / 100 分</div>
+  ${adjustText(t)}</div>
+  <button class="detail" data-go="-1">基本准入<span>未命中负面清单</span>${svg('arrow')}</button>
   ${sections.map((s,i)=>`<button class="detail" data-go="${i}">${s.name}<small>已填 ${filled(s)}/${s.items.length}</small>
   <span><b>${score(s)}</b> / ${s.max} 分</span>${svg('arrow')}</button>`).join('')}
-  <p>仅汇总 6 个维度的基础分，未含担保及业务加分。结果仅供参考，不代表授信审批结论。</p>
+  <button class="detail" data-go="${ADJUST}">加减分项<span>+${t.plus} 分　−${t.minus} 分</span>${svg('arrow')}</button>
+  <p>基础指标已填 ${t.done} / 28 项，未填计 0 分。${collateral===null?'担保方式未选，按 0 分计。':''}综合得分限 0 至 100 分，仅供贷前参考。</p>
   <div class="actions"><button class="secondary" data-reset>清空重填</button><button class="primary" data-close>返回评分表</button></div>`);
 }
 function reset(){
-  popup('清空本次评分？','<p>已选的所有档位和得分都将清空，清空后无法恢复。</p><div class="actions"><button class="secondary" data-close>取消</button><button class="primary" id="confirm">确认清空</button></div>');
+  popup('清空本次评分？','<p>准入核对、基础评分和加减分项将全部清空，清空后无法恢复。</p><div class="actions"><button class="secondary" data-close>取消</button><button class="primary" id="confirm">确认清空</button></div>');
 }
 $('#sheet').onchange=e=>{
-  const el=e.target;
-  if(el.type!=='radio')return;
-  answers.set(el.name,Number(el.value));
-  el.closest('.question').querySelector('.clear').hidden=false;
+  const el=e.target, i=Number(el.value);
+  const toggle=set=>el.checked?set.add(i):set.delete(i);
+  switch(el.name){
+    case 'hit':
+      toggle(hits);
+      confirmed=false;
+      break;
+    case 'none': confirmed=el.checked&&!hits.size; break;
+    case 'pledge': collateral=i; break;
+    case 'business': toggle(bonuses); break;
+    case 'penalty':
+      if(el.checked&&(i===3||i===4)){
+        const other=i===3?4:3;
+        deductions.delete(other);
+        $('input[name="penalty"][value="'+other+'"]').checked=false;
+      }
+      toggle(deductions);
+      break;
+    default:{
+      // 基础项明确命中负面清单时，拒绝记录冲突档位，返回准入核对。
+      let hit=el.dataset.hit;
+      if(el.name==='4.2'&&i===3)hit=5;
+      if((el.name==='2.1'&&i===4&&answers.get('2.2')===4)||
+         (el.name==='2.2'&&i===4&&answers.get('2.1')===4))hit=0;
+      if(hit!==undefined){
+        answers.delete(el.name);
+        hits.add(Number(hit));
+        confirmed=false;
+        go(GATE);
+        return blocked();
+      }
+      answers.set(el.name,i);
+      el.closest('.question').querySelector('.clear').hidden=false;
+    }
+  }
   update();
 };
 document.addEventListener('click',e=>{
@@ -89,7 +202,18 @@ document.addEventListener('click',e=>{
   if('go' in d)go(Number(d.go));
   if('close' in d)dialog.close();
   if('reset' in d)reset();
-  if(button.id==='confirm'){answers.clear();go(0);window.scrollTo(0,0)}
+  if(button.id==='confirm'){
+    for(const items of [answers,hits,bonuses,deductions])items.clear();
+    confirmed=false;
+    collateral=null;
+    go(GATE);
+    window.scrollTo(0,0);
+  }
+  if(button.id==='clearPledge'){
+    collateral=null;
+    $('input[name="pledge"]:checked').checked=false;
+    update();
+  }
   if(d.clear){
     answers.delete(d.clear);
     const radio=button.closest('.question').querySelector('input:checked');
@@ -102,9 +226,9 @@ document.addEventListener('click',e=>{
 $('#total').onclick=result;
 $('#resetMobile').onclick=reset;
 $('#menu').onclick=()=>{
-  popup('评分目录',nav()+'<button class="primary wide" id="summary">查看总分</button>');
-  $('#summary').onclick=result;
+  popup('评分目录',nav()+(admitted()?'<button class="primary wide" id="summary">查看总分</button>':''));
+  if(admitted())$('#summary').onclick=result;
 };
 $('#prev').onclick=()=>go(current-1);
-$('#next').onclick=()=>current===sections.length-1?result():go(current+1);
+$('#next').onclick=()=>hits.size?blocked():current===ADJUST?result():go(current+1);
 render();

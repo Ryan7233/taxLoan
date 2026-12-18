@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#e7f7f2">
+<meta name="theme-color" content="#fff0ed">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <title>电动两轮车产业集群中小企业授信评分</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
-<script defer src="questions.js"></script>
-<script defer src="app.js"></script>
+<link rel="stylesheet" href="style.css?v=2">
+<script defer src="questions.js?v=2"></script>
+<script defer src="app.js?v=2"></script>
 </head>
 <body>
 <header>
   <div class="wrap hero">
     <div class="edition"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2ZM8 4V2h8v2M7 16v-4m5 4V8m5 8v-6"/></svg>客户经理试用版</div>
-    <h1>电动两轮车产业集群<span>中小企业授信评分</span></h1>
-    <div class="meta">6 个维度<i></i>28 项指标<i></i>基础分 90 分</div>
+    <h1>电动两轮车产业集群<br>中小企业授信评分</h1>
+    <div class="meta">基本准入<i></i>基础评分<i></i>加减分项</div>
   </div>
 </header>
 <main class="wrap">
@@ -27,7 +27,8 @@
   <section class="panel" id="sheet" aria-label="评分表"><noscript>请启用 JavaScript 后使用评分表。</noscript></section>
 </main>
 <footer><div class="wrap dock">
-  <button id="total" aria-label="查看得分明细"><span>当前得分</span><span class="number"><b id="points" aria-live="polite">0</b> / 90 分<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 15 6-6 6 6"/></svg></span></button>
+  <div id="gateStatus" role="status"></div>
+  <button hidden id="total" aria-label="查看得分明细"><span>综合得分</span><span class="number"><b id="points" aria-live="polite">0</b> / 100 分<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 15 6-6 6 6"/></svg></span></button>
   <div class="actions"><button id="prev" class="secondary">上一组</button><button class="primary" id="next"></button></div>
 </div></footer>
 <dialog aria-labelledby="dialogTitle"><div id="modal"></div></dialog>
